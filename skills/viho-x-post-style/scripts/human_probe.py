@@ -6,6 +6,7 @@
 它不是人工特征分本身——H2/H3/H4/H5/H9/H10 必须人逐项读原文打分（见 §16.4）。
 探针 FAIL（问号命中、模板命中、AI 高频词）即 §16 第 6/7 维 0 分，整条返工；WARN 只说明数字不好看，
 仍须人读出声、打分表过关才交付。#16：全篇 0 问号（中英文各 0 个“？”／“?”），H1 新阈值最长 ≥4×最短、短句 ≤8 字／≤5 词、长句 ≥30 字／≥20 词。
+#17：§16 门槛 100 分（10 维全过）是打分规则，探针只测可数维；禁写词同步 §16.7 清嗓与总结腔（新增“事实上／说实话／总的来说／归根结底／一言以蔽之／标志着／奠定了基础／at the end of the day”）。
 
 用法：
     python3 scripts/human_probe.py posts.md
@@ -22,10 +23,12 @@ import sys
 from pathlib import Path
 
 # 明显 AI 模板（§16 H6）：出现即 FAIL。中文“不是……而是”只算同一句内同时出现。
-TEMPLATE_CN = ["首先", "其次", "最后", "综上所述", "总而言之", "值得注意的是",
+TEMPLATE_CN = ["首先", "其次", "最后", "综上所述", "总而言之", "总的来说", "归根结底",
+               "一言以蔽之", "值得注意的是", "事实上", "说实话", "标志着", "奠定了基础",
                "让我们", "众所周知", "不难看出"]
 TEMPLATE_EN = [r"\bnot\s+\w+\s+but\b", r"\bnot just\b", r"\bnot only\b",
-               r"\bin conclusion\b", r"\bto sum up\b", r"\bit is worth noting\b"]
+               r"\bin conclusion\b", r"\bto sum up\b", r"\bit is worth noting\b",
+               r"\bat the end of the day\b"]
 # AI 高频词（§16 H7）：出现即 FAIL。
 AI_WORDS_CN = ["赋能", "抓手", "闭环", "至关重要", "深入探讨", "深度赋能", "打造生态"]
 AI_WORDS_EN = ["crucial", "pivotal", "delve", "showcase", "landscape",
