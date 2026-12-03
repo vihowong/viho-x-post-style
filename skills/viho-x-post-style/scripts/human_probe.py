@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""人工特征可测项探针（viho-x-post-style §16.5 第 1 步）。
+"""人工特征可测项探针（viho-x-post-style §16.5 第 1 步，2026-12-03 指定更新 #16）。
 
-只测机器能数的部分：句长分布、明显 AI 模板句式、AI 高频词、感叹与碎句计数。
+只测机器能数的部分：问号计数、句长分布、明显 AI 模板句式、AI 高频词、感叹与碎句计数。
 它不是人工特征分本身——H2/H3/H4/H5/H9/H10 必须人逐项读原文打分（见 §16.4）。
-探针 FAIL（模板命中、AI 高频词）即 §16 第 6/7 维 0 分，整条返工；WARN 只说明数字不好看，
-仍须人读出声、打分表过关才交付。
+探针 FAIL（问号命中、模板命中、AI 高频词）即 §16 第 6/7 维 0 分，整条返工；WARN 只说明数字不好看，
+仍须人读出声、打分表过关才交付。#16：全篇 0 问号（中英文各 0 个“？”／“?”），H1 新阈值最长 ≥4×最短、短句 ≤8 字／≤5 词、长句 ≥30 字／≥20 词。
 
 用法：
     python3 scripts/human_probe.py posts.md
@@ -59,18 +59,26 @@ def probe_file(path: Path) -> dict:
     warns: list[str] = []
     passes: list[str] = []
 
-    # H1 节奏：最长句 >= 3x 最短句，且有 <=10 短句与 >=25 长句
+    # H1 节奏（#16 收紧）：最长句 >= 4x 最短句，且有 <=8 短句与 >=30 长句（英文按词数：<=5 / >=20）
     if lens:
         lo, hi = min(lens), max(lens)
-        has_short = any(n <= 10 for n in lens)
-        has_long = any(n >= 25 for n in lens)
+        is_en = bool(re.search(r"[A-Za-z]", text))
+        short_n, long_n = (5, 20) if is_en else (8, 30)
+        has_short = any(n <= short_n for n in lens)
+        has_long = any(n >= long_n for n in lens)
         ratio = hi / lo if lo else 0
-        if ratio >= 3 and has_short and has_long:
+        if ratio >= 4 and has_short and has_long:
             passes.append(f"H1 节奏：句长 {lo}–{hi}（{ratio:.1f}倍），有短句有长句")
         else:
             warns.append(f"H1 节奏偏平：句长 {lo}–{hi}（{ratio:.1f}倍），"
-                         f"短句≤10：{'有' if has_short else '无'}、长句≥25：{'有' if has_long else '无'}"
-                         f"（要最长≥3×最短，且短长兼备）")
+                         f"短句≤{short_n}：{'有' if has_short else '无'}、长句≥{long_n}：{'有' if has_long else '无'}"
+                         f"（#16：要最长≥4×最短，且短长兼备）")
+    # 0 问号（#16）：任一“？”／“?”即 FAIL，H6 0 分
+    q = text.count("？") + text.count("?")
+    if q:
+        fails.append(f"问号 {q} 个（§13.2／§16 H6：全篇 0 问号，任一问号即 FAIL）")
+    else:
+        passes.append("问号 0 个（全篇 0 问号，#16）")
 
     # H6 模板：中文逐词 grep；“不是……而是”只算同一句
     hits: list[str] = []
@@ -136,7 +144,7 @@ def main() -> None:
             print("[PASS]", x)
         total_fail += len(r["fails"])
     print("=" * 70)
-    print(f"结论：FAIL {total_fail}（FAIL>0 即 §16 第 6/7 维 0 分，返工）")
+    print(f"结论：FAIL {total_fail}（FAIL>0 即 §16 第 6/7 维 0 分，返工；问号 FAIL 即 A 层 FAIL）")
     sys.exit(1 if total_fail else 0)
 
 
