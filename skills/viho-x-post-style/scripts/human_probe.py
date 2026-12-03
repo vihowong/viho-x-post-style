@@ -7,6 +7,7 @@
 探针 FAIL（问号命中、模板命中、AI 高频词）即 §16 第 6/7 维 0 分，整条返工；WARN 只说明数字不好看，
 仍须人读出声、打分表过关才交付。#16：全篇 0 问号（中英文各 0 个“？”／“?”），H1 新阈值最长 ≥4×最短、短句 ≤8 字／≤5 词、长句 ≥30 字／≥20 词。
 #17：§16 门槛 100 分（10 维全过）是打分规则，探针只测可数维；禁写词同步 §16.7 清嗓与总结腔（新增“事实上／说实话／总的来说／归根结底／一言以蔽之／标志着／奠定了基础／at the end of the day”）。
+#18：禁写词与 H6 并表一致（新增“关键是／有趣的是／随着 AI 的快速发展／在当今社会／体现了价值／意义重大”）；新增 WARN 级疑似反问句检查（疑问代词＋感叹号，人工核对，不直接 FAIL，见 §15.3／§16.5）。
 
 用法：
     python3 scripts/human_probe.py posts.md
@@ -24,8 +25,9 @@ from pathlib import Path
 
 # 明显 AI 模板（§16 H6）：出现即 FAIL。中文“不是……而是”只算同一句内同时出现。
 TEMPLATE_CN = ["首先", "其次", "最后", "综上所述", "总而言之", "总的来说", "归根结底",
-               "一言以蔽之", "值得注意的是", "事实上", "说实话", "标志着", "奠定了基础",
-               "让我们", "众所周知", "不难看出"]
+               "一言以蔽之", "值得注意的是", "事实上", "说实话", "关键是", "有趣的是",
+               "随着 AI 的快速发展", "在当今社会", "标志着", "奠定了基础", "体现了价值",
+               "意义重大", "让我们", "众所周知", "不难看出"]
 TEMPLATE_EN = [r"\bnot\s+\w+\s+but\b", r"\bnot just\b", r"\bnot only\b",
                r"\bin conclusion\b", r"\bto sum up\b", r"\bit is worth noting\b",
                r"\bat the end of the day\b"]
@@ -33,6 +35,8 @@ TEMPLATE_EN = [r"\bnot\s+\w+\s+but\b", r"\bnot just\b", r"\bnot only\b",
 AI_WORDS_CN = ["赋能", "抓手", "闭环", "至关重要", "深入探讨", "深度赋能", "打造生态"]
 AI_WORDS_EN = ["crucial", "pivotal", "delve", "showcase", "landscape",
                "tapestry", "underscore", "meticulous"]
+# 疑似反问句（§16.5 第 1 步，#18）：疑问代词＋感叹号——只作 WARN，人工核对，不直接 FAIL。
+RHETORICAL_RE = re.compile(r"[^。！？；.!?;\n]*(?:谁|什么|凭什么|怎么|为何|为什么|哪)[^。！？；.!?;\n]*[！!]")
 
 SENT_SPLIT = re.compile(r"[。！？；.!?;\n]+")
 
@@ -114,6 +118,11 @@ def probe_file(path: Path) -> dict:
         fails.append("H7 AI 高频词命中：" + "、".join(ai_hits) + "（§16 H7 0 分）")
     else:
         passes.append("H7 无 AI 高频词")
+
+    # 疑似反问句（#18）：疑问代词＋感叹号，只作 WARN，人工核对，不直接 FAIL
+    rhet = [m.group(0).strip() for m in RHETORICAL_RE.finditer(text)]
+    if rhet:
+        warns.append("疑似反问句（疑问代词＋感叹号，人工核对，见 §15.3／H6）：" + "；".join(rhet))
 
     # 参考数：感叹号、碎句（≤6 字／词的句子）、“我”出现次数——只作参考，不直接判分
     bangs = text.count("！") + text.count("!")
