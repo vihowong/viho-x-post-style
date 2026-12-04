@@ -2,13 +2,14 @@
 # -*- coding: utf-8 -*-
 """人工特征可测项探针（viho-x-post-style §16.5 第 1 步，2026-12-03 指定更新 #16）。
 
-只测机器能数的部分：问号计数、句长分布、明显 AI 模板句式、AI 高频词、感叹与碎句计数。
+只测机器能数的部分：问号计数、句长分布、明显 AI 模板句式、AI 高频词、元指涉短语、单独成行的情绪标签行、感叹与碎句计数。
 它不是人工特征分本身——H2/H3/H4/H5/H9/H10 必须人逐项读原文打分（见 §16.4）。
 探针 FAIL（问号命中、模板命中、AI 高频词）即 §16 第 6/7 维 0 分，整条返工；WARN 只说明数字不好看，
 仍须人读出声、打分表过关才交付。#16：全篇 0 问号（中英文各 0 个“？”／“?”），H1 新阈值最长 ≥4×最短、短句 ≤8 字／≤5 词、长句 ≥30 字／≥20 词。
 #17：§16 门槛 100 分（10 维全过）是打分规则，探针只测可数维；禁写词同步 §16.7 清嗓与总结腔（新增“事实上／说实话／总的来说／归根结底／一言以蔽之／标志着／奠定了基础／at the end of the day”）。
 #18：禁写词与 H6 并表一致（新增“关键是／有趣的是／随着 AI 的快速发展／在当今社会／体现了价值／意义重大”）；新增 WARN 级疑似反问句检查（疑问代词＋感叹号，人工核对，不直接 FAIL，见 §15.3／§16.5）。
 #19：新增串文内部编号 FAIL 检查（“1/5”、“第 2 则”式编号，见 §7.4／C7）；新增短句占比与超长句数报告（WARN 级，B 层逐条核，见 §6.1）。
+#21：新增元指涉 FAIL 检查（“这篇报道／这篇新闻／这篇文章／整篇稿子／这篇帖子／点开／文末”一类，见 §6.4／C25–C28）与单独成行的情绪标签行 FAIL 检查（整行只是一个情绪词，如“冷笑。”，见 §6.4／C29；“憋屈。”不在表内，v3 不误伤；“Ridiculous.”是判断，不禁）。
 
 用法：
     python3 scripts/human_probe.py posts.md
@@ -40,6 +41,20 @@ AI_WORDS_EN = ["crucial", "pivotal", "delve", "showcase", "landscape",
 RHETORICAL_RE = re.compile(r"[^。！？；.!?;\n]*(?:谁|什么|凭什么|怎么|为何|为什么|哪)[^。！？；.!?;\n]*[！!]")
 # 串文内部编号（§7.4／C7，#19）：'1/5'、'第 2 则'式编号——出现即 FAIL。'1. 2. 3.' 内容清单不算（见 C7）。
 THREAD_NUM_RE = re.compile(r"(?<![\d/])\b[1-9]\s*/\s*[2-9]\b(?![\d/])|第\s*\d+\s*则")
+# 元指涉（§6.4／C25–C28，#21）：指涉源材料／稿件自身／阅读过程的短语——出现即 FAIL。
+# 只匹配完整短语，不单禁“新闻／报道／文章”——“新闻发布会”这类事件名不误伤。
+META_REF_CN = ["这篇报道", "这篇新闻", "这篇文章", "这篇稿子", "这篇帖子", "这篇推文",
+               "这篇报告", "这篇原文", "整篇稿子", "这条新闻", "这条报道", "这条帖子",
+               "这条稿子", "据报道", "新闻里说", "点开", "文末"]
+META_REF_CN_RE = re.compile(r"原文[里中说写提]")
+META_REF_EN = [r"\bthis article\b", r"\bthis report\b", r"\bthis post\b", r"\bthis tweet\b",
+               r"\bthe article says\b", r"\bscroll down\b", r"\brelated articles\b"]
+# 单独成行的情绪标签（§6.4／C29，#21）：整行只是一个情绪词／表情词——出现即 FAIL。
+# 只认整行精确匹配，不认行内出现——“我听完就一个感觉。憋屈。”不在此列，v3 不误伤；
+# “Ridiculous.”是判断词，不在表内，不禁。
+EMOTION_LABEL_CN = {"冷笑", "呵呵", "无语", "愤怒", "生气", "难受", "无奈", "绝望",
+                    "心疼", "哼", "唉", "啧", "笑了", "哭了"}
+EMOTION_LABEL_EN = {"cold laugh", "speechless", "sigh", "laughing", "eye roll", "facepalm"}
 
 SENT_SPLIT = re.compile(r"[。！？；.!?;\n]+")
 
@@ -107,6 +122,35 @@ def probe_file(path: Path) -> dict:
         fails.append("串文内部编号命中：" + "、".join(dict.fromkeys(tnums)) + "（§7.4／C7：正文内不许出现内部编号）")
     else:
         passes.append("无串文内部编号（§7.4）")
+
+    # 元指涉（#21）：短语命中即 FAIL
+    meta_hits: list[str] = []
+    for w in META_REF_CN:
+        n = text.count(w)
+        if n:
+            meta_hits.append(f"{w}×{n}")
+    n_cn_re = len(META_REF_CN_RE.findall(text))
+    if n_cn_re:
+        meta_hits.append(f"原文[里中说写提]×{n_cn_re}")
+    for pat in META_REF_EN:
+        n = len(re.findall(pat, text, flags=re.I))
+        if n:
+            meta_hits.append(f"{pat}×{n}")
+    if meta_hits:
+        fails.append("元指涉命中：" + "、".join(meta_hits) + "（§6.4：正文只写事情本身，不写来源／稿件／阅读过程）")
+    else:
+        passes.append("无元指涉（§6.4）")
+
+    # 单独成行的情绪标签（#21）：整行只是一个情绪词即 FAIL
+    label_hits = []
+    for l in lines:
+        s = l.strip().strip("。！!？?.;,，")
+        if s in EMOTION_LABEL_CN or s.lower() in EMOTION_LABEL_EN:
+            label_hits.append(l.strip())
+    if label_hits:
+        fails.append("单独成行的情绪标签命中：" + "、".join(label_hits) + "（§6.4／C29：情绪只能由文字本身承载，标签行即 FAIL）")
+    else:
+        passes.append("无单独成行的情绪标签（§6.4）")
 
     # H6 模板：中文逐词 grep；“不是……而是”只算同一句
     hits: list[str] = []
