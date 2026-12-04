@@ -8,6 +8,7 @@
 仍须人读出声、打分表过关才交付。#16：全篇 0 问号（中英文各 0 个“？”／“?”），H1 新阈值最长 ≥4×最短、短句 ≤8 字／≤5 词、长句 ≥30 字／≥20 词。
 #17：§16 门槛 100 分（10 维全过）是打分规则，探针只测可数维；禁写词同步 §16.7 清嗓与总结腔（新增“事实上／说实话／总的来说／归根结底／一言以蔽之／标志着／奠定了基础／at the end of the day”）。
 #18：禁写词与 H6 并表一致（新增“关键是／有趣的是／随着 AI 的快速发展／在当今社会／体现了价值／意义重大”）；新增 WARN 级疑似反问句检查（疑问代词＋感叹号，人工核对，不直接 FAIL，见 §15.3／§16.5）。
+#19：新增串文内部编号 FAIL 检查（“1/5”、“第 2 则”式编号，见 §7.4／C7）；新增短句占比与超长句数报告（WARN 级，B 层逐条核，见 §6.1）。
 
 用法：
     python3 scripts/human_probe.py posts.md
@@ -37,6 +38,8 @@ AI_WORDS_EN = ["crucial", "pivotal", "delve", "showcase", "landscape",
                "tapestry", "underscore", "meticulous"]
 # 疑似反问句（§16.5 第 1 步，#18）：疑问代词＋感叹号——只作 WARN，人工核对，不直接 FAIL。
 RHETORICAL_RE = re.compile(r"[^。！？；.!?;\n]*(?:谁|什么|凭什么|怎么|为何|为什么|哪)[^。！？；.!?;\n]*[！!]")
+# 串文内部编号（§7.4／C7，#19）：'1/5'、'第 2 则'式编号——出现即 FAIL。'1. 2. 3.' 内容清单不算（见 C7）。
+THREAD_NUM_RE = re.compile(r"(?<![\d/])\b[1-9]\s*/\s*[2-9]\b(?![\d/])|第\s*\d+\s*则")
 
 SENT_SPLIT = re.compile(r"[。！？；.!?;\n]+")
 
@@ -80,12 +83,30 @@ def probe_file(path: Path) -> dict:
             warns.append(f"H1 节奏偏平：句长 {lo}–{hi}（{ratio:.1f}倍），"
                          f"短句≤{short_n}：{'有' if has_short else '无'}、长句≥{long_n}：{'有' if has_long else '无'}"
                          f"（#16：要最长≥4×最短，且短长兼备）")
+        # 短句占比（#19，见 §6.1）：短句（中文 ≤20 字／英文 ≤12 词）占比、超长句（中文 ≥40 字／英文 ≥25 词）数
+        # 只作 WARN——B 层逐条核（短帖与 Thread 每则执行，长文不执行，见 §13.3）
+        share_n, super_n = (12, 25) if is_en else (20, 40)
+        n_short = sum(1 for n in lens if n <= share_n)
+        n_super = sum(1 for n in lens if n >= super_n)
+        share = n_short / len(lens) if lens else 0
+        if share >= 0.4 and n_super <= 1:
+            passes.append(f"短句占比 {share:.0%}（短句 {n_short}/{len(lens)}，超长句 {n_super} 句）")
+        else:
+            warns.append(f"短句占比 {share:.0%}（短句 {n_short}/{len(lens)}，超长句 {n_super} 句）"
+                         f"（#19：短帖短句占比 ≥40%、超长句最多一句，见 §6.1）")
     # 0 问号（#16）：任一“？”／“?”即 FAIL，H6 0 分
     q = text.count("？") + text.count("?")
     if q:
         fails.append(f"问号 {q} 个（§13.2／§16 H6：全篇 0 问号，任一问号即 FAIL）")
     else:
         passes.append("问号 0 个（全篇 0 问号，#16）")
+
+    # 串文内部编号（#19）：出现即 FAIL
+    tnums = THREAD_NUM_RE.findall(text)
+    if tnums:
+        fails.append("串文内部编号命中：" + "、".join(dict.fromkeys(tnums)) + "（§7.4／C7：正文内不许出现内部编号）")
+    else:
+        passes.append("无串文内部编号（§7.4）")
 
     # H6 模板：中文逐词 grep；“不是……而是”只算同一句
     hits: list[str] = []
