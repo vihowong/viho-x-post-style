@@ -10,6 +10,7 @@
 #18：禁写词与 H6 并表一致（新增“关键是／有趣的是／随着 AI 的快速发展／在当今社会／体现了价值／意义重大”）；新增 WARN 级疑似反问句检查（疑问代词＋感叹号，人工核对，不直接 FAIL，见 §15.3／§16.5）。
 #19：新增串文内部编号 FAIL 检查（“1/5”、“第 2 则”式编号，见 §7.4／C7）；新增短句占比与超长句数报告（WARN 级，B 层逐条核，见 §6.1）。
 #21：新增元指涉 FAIL 检查（“这篇报道／这篇新闻／这篇文章／整篇稿子／这篇帖子／点开／文末”一类，见 §6.4／C25–C28）与单独成行的情绪标签行 FAIL 检查（整行只是一个情绪词，如“冷笑。”，见 §6.4／C29；“憋屈。”不在表内，v3 不误伤；“Ridiculous.”是判断，不禁）。
+#23：新增套话／空话 FAIL 检查（“干货满满”“一文讲透”一类，见 §13.3／§16 H6；与 H6 并表，不另立表）。
 
 用法：
     python3 scripts/human_probe.py posts.md
@@ -37,6 +38,14 @@ TEMPLATE_EN = [r"\bnot\s+\w+\s+but\b", r"\bnot just\b", r"\bnot only\b",
 AI_WORDS_CN = ["赋能", "抓手", "闭环", "至关重要", "深入探讨", "深度赋能", "打造生态"]
 AI_WORDS_EN = ["crucial", "pivotal", "delve", "showcase", "landscape",
                "tapestry", "underscore", "meticulous"]
+# 套话／空话（§13.3／§16 H6，#23）：出现即 FAIL。与 H6 并表，不另立表。
+# 只认完整短语——“干货”本身不禁（见 §4.1），禁的是“干货满满”这类空话；
+# “保姆级”指“保姆级教程”一类自夸，不禁“保姆”一词。
+CLICHE_CN = ["干货满满", "一文讲透", "一文读懂", "一文搞定", "保姆级", "手把手教你",
+             "全网最全", "史上最全", "建议收藏", "错过后悔", "这篇就够了",
+             "从入门到精通", "吐血整理", "纯干货", "建议转发"]
+CLICHE_EN = [r"\bthe ultimate guide\b", r"\beverything you need to know\b",
+             r"\bgame[- ]changer\b"]
 # 疑似反问句（§16.5 第 1 步，#18）：疑问代词＋感叹号——只作 WARN，人工核对，不直接 FAIL。
 RHETORICAL_RE = re.compile(r"[^。！？；.!?;\n]*(?:谁|什么|凭什么|怎么|为何|为什么|哪)[^。！？；.!?;\n]*[！!]")
 # 串文内部编号（§7.4／C7，#19）：'1/5'、'第 2 则'式编号——出现即 FAIL。'1. 2. 3.' 内容清单不算（见 C7）。
@@ -169,6 +178,21 @@ def probe_file(path: Path) -> dict:
         fails.append("H6 明显 AI 模板命中：" + "、".join(hits) + "（§16 硬门，整条 FAIL）")
     else:
         passes.append("H6 无明显 AI 模板命中")
+
+    # 套话／空话（#23，见 §13.3／§16 H6）：命中即 FAIL
+    cliche_hits: list[str] = []
+    for w in CLICHE_CN:
+        n = text.count(w)
+        if n:
+            cliche_hits.append(f"{w}×{n}")
+    for pat in CLICHE_EN:
+        n = len(re.findall(pat, text, flags=re.I))
+        if n:
+            cliche_hits.append(f"{pat}×{n}")
+    if cliche_hits:
+        fails.append("套话／空话命中：" + "、".join(cliche_hits) + "（§13.3／§16 H6：套话 0 次）")
+    else:
+        passes.append("无套话／空话（§13.3／§16 H6）")
 
     # H7 AI 高频词
     ai_hits: list[str] = []
