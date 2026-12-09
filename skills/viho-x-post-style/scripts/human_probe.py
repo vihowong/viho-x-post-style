@@ -13,9 +13,10 @@
 #23：新增套话／空话 FAIL 检查（“干货满满”“一文讲透”一类，见 §13.3／§16 H6；与 H6 并表，不另立表）。
 #24：新增说明书句式 FAIL 检查（“主要包括”“分为以下”“具体如下”一类，见 §13.3 读感核／§16 H6；与 H6 并表，不另立表）。
 #25：新增教学开场套话 FAIL 检查（“今天教大家”一类，见 §7.1／C43；与 H6 套话表并表，不另立表）。教学检查（步骤可执行性、确认点、坑点位置、结尾验证）是 B 层人工检查，探针不测。
-#26：新增加权字符 FAIL 检查（X 无蓝 V 上限 280：CJK／全角标点／emoji×2、链接 23、段间空行计入；只对短帖尺寸的稿件执行硬门，长文只报参考数，见 §6.3／C46）。
+#26：新增加权字符 FAIL 检查（X 无蓝 V 上限 280：CJK／全角标点／emoji×2、链接 23、段间空行计入；只对短帖尺寸的稿件执行硬门，长文只报参考数，见 §6.3／C46）——#31 已撤：字数不设限，加权字符只报参考数，见 §6.3／C87。
 #28：TEMPLATE_CN 加“需要强调的是”（FAIL，见 §16 H6 清嗓表）；新增 WARN 级搭台阶／没依据的“最”检查（“光是”“单看”“最怕”“最心疼”，只作 WARN，人工核对，见 §16.7／C63／C64）。其余 12 项不进探针，只作 B 层人工核（“先别”与 §7.2 界线句冲突，见 C59；“根因”是准确术语，见 C60）。
 #30：H1 回到 B 层——H1 不达标由 FAIL 改回 WARN（见 §16.4 H1；短句占比仍只作 WARN，B 层逐条核）。句切分口径（只认 。！？ /.!?、小数点保护）留着，是量法修正。
+#31：字数门全撤——频段与 280 加权字符上限一起撤，短贴文不设字数限制；weighted_len 只报参考数，不设 FAIL；短帖尺寸判定（is_short_sized）一并删掉，见 §6.3／C87。
 #29：H1 节奏移入 A 层——句切分只认 。！？ /.!?（不按逗号／分号切分子句），H1 不达标由 WARN 改为 FAIL（见 §13.2／§16.4 H1；短句占比仍只作 WARN，B 层逐条核）。
 #29 补：句切分保护数字间小数点（2.0、2.1-Pro 不切分）——盘古英文重写版实测 21 词长句被小数点切散致 H1 误 FAIL，数字间 . 不是句界。
 
@@ -136,20 +137,12 @@ def probe_file(path: Path) -> dict:
              if l.strip() and not l.strip().startswith("#")
              and not l.strip().lower().startswith("project url")]
     text = "\n".join(lines)
-    # 加权字符（#26，见 §6.3）：段间空行计入（换行符各 1），project URL: 行不计入正文
+    # 加权字符（见 §6.3）：段间空行计入（换行符各 1），project URL: 行不计入正文
     weighted_text = "\n".join(
         l for l in raw.splitlines()
         if not l.strip().startswith("#")
         and not l.strip().lower().startswith("project url")).strip("\n")
     wlen = weighted_len(weighted_text)
-    # 短帖尺寸判定（#26）：中文帖看 len（短帖 ≤140 字，长文 ≥300 字）；英文帖看词数（短帖 ≤50 词，长文 ≥150 词）。
-    # 阈值留出超带短帖的余量（英文短帖超带到 100 词仍执行硬门）；长文只报参考数。
-    n_latin = len(re.findall(r"[A-Za-z]", text))
-    n_cjk = len(re.findall(r"[\u2E80-\u9FFF\u3040-\u30FF\uAC00-\uD7A3]", text))
-    if n_latin > n_cjk:
-        is_short_sized = len(text.split()) <= 100
-    else:
-        is_short_sized = len(text) <= 280
     sents = split_sentences(text)
     lens = [sent_len(s) for s in sents]
     fails: list[str] = []
@@ -181,14 +174,8 @@ def probe_file(path: Path) -> dict:
         else:
             warns.append(f"短句占比 {share:.0%}（短句 {n_short}/{len(lens)}，超长句 {n_super} 句）"
                          f"（#19：短帖短句占比 ≥40%、超长句最多一句，见 §6.1）")
-    # 加权字符（#26）：短帖与 Thread 每则 ≤280，超即 FAIL；长文不执行此项，只报参考数
-    if is_short_sized:
-        if wlen > 280:
-            fails.append(f"加权字符 {wlen}，超 {wlen - 280}（§6.3／§13.3：短帖与 Thread 每则 ≤280 加权字符，X 无蓝 V 上限）")
-        else:
-            passes.append(f"加权字符 {wlen}≤280（X 无蓝 V 上限，#26）")
-    else:
-        warns.append(f"参考：加权字符 {wlen}（长文不执行加权门，见 §6.3／#26）")
+    # 加权字符（#31）：字数门已撤——只报参考数，不设 FAIL（短帖与长文同口径，见 §6.3／C87）
+    passes.append(f"参考：加权字符 {wlen}（字数不设限，见 §6.3／C87；无蓝 V 账号单帖仍按此口径计 280，超了发不出去是平台事实）")
     # 0 问号（#16）：任一“？”／“?”即 FAIL，H6 0 分
     q = text.count("？") + text.count("?")
     if q:
