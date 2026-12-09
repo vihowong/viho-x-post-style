@@ -3,7 +3,7 @@
 """人工特征可测项探针（viho-x-post-style §16.5 第 1 步，2026-12-03 指定更新 #16）。
 
 只测机器能数的部分：问号计数、句长分布、明显 AI 模板句式、AI 高频词、元指涉短语、单独成行的情绪标签行、感叹与碎句计数。
-它不是人工特征分本身——H2/H3/H4/H5/H9/H10 必须人逐项读原文打分（见 §16.4）。
+它不是人工特征分本身——H2/H3/H4/H5/H9/H10a/H10b 必须人逐项读原文打分（见 §16.4）。
 探针 FAIL（问号命中、模板命中、AI 高频词）即 §16 第 6/7 维 0 分，整条返工；WARN 只说明数字不好看，
 仍须人读出声、打分表过关才交付。#16：全篇 0 问号（中英文各 0 个“？”／“?”），H1 新阈值最长 ≥4×最短、短句 ≤8 字／≤5 词、长句 ≥30 字／≥20 词。
 #17：§16 门槛 100 分（10 维全过）是打分规则，探针只测可数维；禁写词同步 §16.7 清嗓与总结腔（新增“事实上／说实话／总的来说／归根结底／一言以蔽之／标志着／奠定了基础／at the end of the day”）。
@@ -17,6 +17,7 @@
 #28：TEMPLATE_CN 加“需要强调的是”（FAIL，见 §16 H6 清嗓表）；新增 WARN 级搭台阶／没依据的“最”检查（“光是”“单看”“最怕”“最心疼”，只作 WARN，人工核对，见 §16.7／C63／C64）。其余 12 项不进探针，只作 B 层人工核（“先别”与 §7.2 界线句冲突，见 C59；“根因”是准确术语，见 C60）。
 #30：H1 回到 B 层——H1 不达标由 FAIL 改回 WARN（见 §16.4 H1；短句占比仍只作 WARN，B 层逐条核）。句切分口径（只认 。！？ /.!?、小数点保护）留着，是量法修正。
 #31：字数门全撤——频段与 280 加权字符上限一起撤，短贴文不设字数限制；weighted_len 只报参考数，不设 FAIL；短帖尺寸判定（is_short_sized）一并删掉，见 §6.3／C87。
+#32：新增 WARN 级首句主语检查（第一句无主语、或主语只是代词“它／他／这／那”）与事实锚点计数 WARN（可识别的具体专名少于 2 个），只报 WARN，不设 FAIL（见 §6.1／§13.3／C94）；project URL 行已取消，不再跳过（见 C98）；探针仍不测讨论角度／价值／冷读／传闻属性等 B 层项（见 §13.2 探针盲区）。
 #29：H1 节奏移入 A 层——句切分只认 。！？ /.!?（不按逗号／分号切分子句），H1 不达标由 WARN 改为 FAIL（见 §13.2／§16.4 H1；短句占比仍只作 WARN，B 层逐条核）。
 #29 补：句切分保护数字间小数点（2.0、2.1-Pro 不切分）——盘古英文重写版实测 21 词长句被小数点切散致 H1 误 FAIL，数字间 . 不是句界。
 
@@ -24,8 +25,7 @@
     python3 scripts/human_probe.py posts.md
     python3 scripts/human_probe.py WA.md WB.md WC.md WD.md
 
-输入：贴文 markdown，每条正文按段落分行；跳过标题行（# 开头）、project URL: 行、
-空行。英文版同样测（句长按词数、模板按英文表述）。
+输入：贴文 markdown，每条正文按段落分行；跳过标题行（# 开头）、空行。英文版同样测（句长按词数、模板按英文表述）。
 """
 
 from __future__ import annotations
@@ -134,14 +134,12 @@ def sent_len(s: str) -> int:
 def probe_file(path: Path) -> dict:
     raw = path.read_text(encoding="utf-8")
     lines = [l for l in raw.splitlines()
-             if l.strip() and not l.strip().startswith("#")
-             and not l.strip().lower().startswith("project url")]
+             if l.strip() and not l.strip().startswith("#")]
     text = "\n".join(lines)
-    # 加权字符（见 §6.3）：段间空行计入（换行符各 1），project URL: 行不计入正文
+    # 加权字符（见 §6.3）：段间空行计入（换行符各 1）
     weighted_text = "\n".join(
         l for l in raw.splitlines()
-        if not l.strip().startswith("#")
-        and not l.strip().lower().startswith("project url")).strip("\n")
+        if not l.strip().startswith("#")).strip("\n")
     wlen = weighted_len(weighted_text)
     sents = split_sentences(text)
     lens = [sent_len(s) for s in sents]
@@ -281,6 +279,42 @@ def probe_file(path: Path) -> dict:
     if warn_hits:
         warns.append("搭台阶／没依据的“最”疑似命中（人工核对，见 §16.7／C63／C64）：" + "、".join(warn_hits))
 
+    # 首句主语检查（#32，见 §6.1 事实锚点前置／§13.3 冷读四问）：第一句无主语、或主语只是代词
+    # （它／他／这／那）时只作 WARN，逼写稿者在自检里写出“谁”的原文；不设 FAIL，避免误伤
+    # （第一句是感受句／判断句、主语在第二句点名的，不属此列——人工核对）。
+    if sents:
+        _first = sents[0].strip()
+        _first = re.sub(r"^(?:\d{4}年)?\d{1,2}月(?:\d{1,2}[日号])?[,，\s]*", "", _first)
+        _first = re.sub(r"^(?:昨天|今天|刚才|刚刚|前天|上周|上个月)[,，\s]*", "", _first)
+        _first = re.sub(r"^让\s*", "", _first)
+        _pron_cn = ("它们", "他们", "她们", "这个", "那个", "这种", "那种",
+                    "它", "他", "她", "这", "那", "其")
+        _pron_en = {"it", "he", "she", "they", "this", "that",
+                    "its", "his", "her", "their", "them"}
+        _time_demo = ("这次", "这回", "那次", "那回")
+        _hit_pron = False
+        if _first and not _first.startswith(_time_demo):
+            if re.search(r"[A-Za-z]", _first):
+                _w0 = re.match(r"[A-Za-z]+", _first)
+                if _w0 and _w0.group(0).lower() in _pron_en:
+                    _hit_pron = True
+            else:
+                for _p in _pron_cn:
+                    if _first.startswith(_p):
+                        _hit_pron = True
+                        break
+        if _hit_pron:
+            warns.append("首句主语未点名（第一句主语只是代词，请在自检里写出‘谁’的原文，见 §6.1 事实锚点前置／§13.3 冷读四问）"
+                         f"：{sents[0][:40]}")
+    # 事实锚点计数（#32，见 §6.1 事实密度）：正文里可识别的具体专名（带单位的数字、大写英文专名、引号内专名）
+    # 少于 2 个时只作 WARN；不设 FAIL。
+    _unit_pat = re.compile(r"\d+(?:\.\d+)?\s*(?:万|亿|%|％|美元|元|公里|小时|天|年|月|日|号|GB|MB|TB|km|miles|hrs|hours|days|years)")
+    _n_units = len(_unit_pat.findall(text))
+    _n_caps = len([w for w in re.findall(r"[A-Z][a-zA-Z0-9.\-]*", text) if w != "I"])
+    _n_quoted = len(re.findall(r"[“「][^”」]{1,12}[”」]", text))
+    _n_anchors = _n_units + _n_caps + _n_quoted
+    if _n_anchors < 2:
+        warns.append(f"事实锚点不足 2 个（实测 {_n_anchors} 个：带单位数字 {_n_units}、大写专名 {_n_caps}、引号专名 {_n_quoted}；见 §6.1 事实密度）")
     # 参考数：感叹号、碎句（≤6 字／词的句子）、“我”出现次数——只作参考，不直接判分
     bangs = text.count("！") + text.count("!")
     frags = sum(1 for n in lens if n <= 6)
