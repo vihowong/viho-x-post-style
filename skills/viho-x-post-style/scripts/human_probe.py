@@ -15,6 +15,8 @@
 #25：新增教学开场套话 FAIL 检查（“今天教大家”一类，见 §7.1／C43；与 H6 套话表并表，不另立表）。教学检查（步骤可执行性、确认点、坑点位置、结尾验证）是 B 层人工检查，探针不测。
 #26：新增加权字符 FAIL 检查（X 无蓝 V 上限 280：CJK／全角标点／emoji×2、链接 23、段间空行计入；只对短帖尺寸的稿件执行硬门，长文只报参考数，见 §6.3／C46）。
 #28：TEMPLATE_CN 加“需要强调的是”（FAIL，见 §16 H6 清嗓表）；新增 WARN 级搭台阶／没依据的“最”检查（“光是”“单看”“最怕”“最心疼”，只作 WARN，人工核对，见 §16.7／C63／C64）。其余 12 项不进探针，只作 B 层人工核（“先别”与 §7.2 界线句冲突，见 C59；“根因”是准确术语，见 C60）。
+#29：H1 节奏移入 A 层——句切分只认 。！？ /.!?（不按逗号／分号切分子句），H1 不达标由 WARN 改为 FAIL（见 §13.2／§16.4 H1；短句占比仍只作 WARN，B 层逐条核）。
+#29 补：句切分保护数字间小数点（2.0、2.1-Pro 不切分）——盘古英文重写版实测 21 词长句被小数点切散致 H1 误 FAIL，数字间 . 不是句界。
 
 用法：
     python3 scripts/human_probe.py posts.md
@@ -106,11 +108,16 @@ def weighted_len(text: str) -> int:
     return total
 
 
-SENT_SPLIT = re.compile(r"[。！？；.!?;\n]+")
+SENT_SPLIT = re.compile(r"[。！？.!?\n]+")
+# 数字间的小数点不是句界（如 2.0、2.1-Pro）：先保护再切分，量完还原（#29 补）。
+
+
+_DECIMAL_DOT = re.compile(r"(\d)\.(\d)")
 
 
 def split_sentences(text: str) -> list[str]:
-    parts = [p.strip() for p in SENT_SPLIT.split(text) if p.strip()]
+    protected = _DECIMAL_DOT.sub(lambda m: m.group(1) + "\x00" + m.group(2), text)
+    parts = [p.strip().replace("\x00", ".") for p in SENT_SPLIT.split(protected) if p.strip()]
     # 英文按词数、中文按字数分别量；这里统一返回句子原文，长度另算
     return parts
 
@@ -159,9 +166,9 @@ def probe_file(path: Path) -> dict:
         if ratio >= 4 and has_short and has_long:
             passes.append(f"H1 节奏：句长 {lo}–{hi}（{ratio:.1f}倍），有短句有长句")
         else:
-            warns.append(f"H1 节奏偏平：句长 {lo}–{hi}（{ratio:.1f}倍），"
+            fails.append(f"H1 节奏偏平：句长 {lo}–{hi}（{ratio:.1f}倍），"
                          f"短句≤{short_n}：{'有' if has_short else '无'}、长句≥{long_n}：{'有' if has_long else '无'}"
-                         f"（#16：要最长≥4×最短，且短长兼备）")
+                         f"（§13.2／§16.4 H1：最长≥4×最短，且短长兼备，严格按句切分）")
         # 短句占比（#19，见 §6.1）：短句（中文 ≤20 字／英文 ≤12 词）占比、超长句（中文 ≥40 字／英文 ≥25 词）数
         # 只作 WARN——B 层逐条核（短帖与 Thread 每则执行，长文不执行，见 §13.3）
         share_n, super_n = (12, 25) if is_en else (20, 40)
@@ -318,7 +325,7 @@ def main() -> None:
             print("[PASS]", x)
         total_fail += len(r["fails"])
     print("=" * 70)
-    print(f"结论：FAIL {total_fail}（FAIL>0 即 §16 第 6/7 维 0 分，返工；问号 FAIL 即 A 层 FAIL）")
+    print(f"结论：FAIL {total_fail}（FAIL>0 即返工（A 层 FAIL 或 §16 任一维 0 分））")
     sys.exit(1 if total_fail else 0)
 
 
