@@ -13,6 +13,7 @@
 #23：新增套话／空话 FAIL 检查（“干货满满”“一文讲透”一类，见 §13.3／§16 H6；与 H6 并表，不另立表）。
 #24：新增说明书句式 FAIL 检查（“主要包括”“分为以下”“具体如下”一类，见 §13.3 读感核／§16 H6；与 H6 并表，不另立表）。
 #25：新增教学开场套话 FAIL 检查（“今天教大家”一类，见 §7.1／C43；与 H6 套话表并表，不另立表）。教学检查（步骤可执行性、确认点、坑点位置、结尾验证）是 B 层人工检查，探针不测。
+#26：新增加权字符 FAIL 检查（X 无蓝 V 上限 280：CJK／全角标点／emoji×2、链接 23、段间空行计入；只对短帖尺寸的稿件执行硬门，长文只报参考数，见 §6.3／C46）。
 
 用法：
     python3 scripts/human_probe.py posts.md
@@ -26,6 +27,7 @@ from __future__ import annotations
 
 import re
 import sys
+import unicodedata
 from pathlib import Path
 
 # 明显 AI 模板（§16 H6）：出现即 FAIL。中文“不是……而是”只算同一句内同时出现。
@@ -69,6 +71,38 @@ EMOTION_LABEL_CN = {"冷笑", "呵呵", "无语", "愤怒", "生气", "难受", 
                     "心疼", "哼", "唉", "啧", "笑了", "哭了"}
 EMOTION_LABEL_EN = {"cold laugh", "speechless", "sigh", "laughing", "eye roll", "facepalm"}
 
+# 加权字符（§6.3／#26）：X 官方计数（twitter-text v3 配置）——权重 1：U+0000–U+10FF、
+# U+2000–U+200D、U+2010–U+201F、U+2032–U+2037；其余默认权重 2（含 CJK、全角标点、emoji）；
+# 每个链接算 23；emoji 序列（ZWJ 连接／肤色／VS16）整体算 2。文本先 NFC 归一化。
+W1_RANGES = [(0x0000, 0x10FF), (0x2000, 0x200D), (0x2010, 0x201F), (0x2032, 0x2037)]
+URL_RE = re.compile(r"https?://\S+|www\.\S+|\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|io|ai|dev|app|co|me|xyz|gg|cc|tv|fm|ly|to|sh|cn|hk|us|uk|de|jp|kr)\b")
+EMOJI_RANGES = [(0x1F000, 0x1FAFF), (0x2600, 0x27BF), (0x2B00, 0x2BFF), (0x1F1E6, 0x1F1FF)]
+
+
+def weighted_len(text: str) -> int:
+    text = unicodedata.normalize("NFC", text)
+    total = 23 * len(URL_RE.findall(text))
+    text = URL_RE.sub("", text)
+    i, n = 0, len(text)
+    while i < n:
+        cp = ord(text[i])
+        if any(a <= cp <= b for a, b in EMOJI_RANGES):
+            j = i + 1
+            while j < n:
+                c2 = ord(text[j])
+                if c2 in (0x200D, 0xFE0F) or (0x1F3FB <= c2 <= 0x1F3FF) or any(
+                        a <= c2 <= b for a, b in EMOJI_RANGES):
+                    j += 1
+                else:
+                    break
+            total += 2
+            i = j
+        else:
+            total += 1 if any(a <= cp <= b for a, b in W1_RANGES) else 2
+            i += 1
+    return total
+
+
 SENT_SPLIT = re.compile(r"[。！？；.!?;\n]+")
 
 
@@ -91,6 +125,20 @@ def probe_file(path: Path) -> dict:
              if l.strip() and not l.strip().startswith("#")
              and not l.strip().lower().startswith("project url")]
     text = "\n".join(lines)
+    # 加权字符（#26，见 §6.3）：段间空行计入（换行符各 1），project URL: 行不计入正文
+    weighted_text = "\n".join(
+        l for l in raw.splitlines()
+        if not l.strip().startswith("#")
+        and not l.strip().lower().startswith("project url")).strip("\n")
+    wlen = weighted_len(weighted_text)
+    # 短帖尺寸判定（#26）：中文帖看 len（短帖 ≤140 字，长文 ≥300 字）；英文帖看词数（短帖 ≤50 词，长文 ≥150 词）。
+    # 阈值留出超带短帖的余量（英文短帖超带到 100 词仍执行硬门）；长文只报参考数。
+    n_latin = len(re.findall(r"[A-Za-z]", text))
+    n_cjk = len(re.findall(r"[\u2E80-\u9FFF\u3040-\u30FF\uAC00-\uD7A3]", text))
+    if n_latin > n_cjk:
+        is_short_sized = len(text.split()) <= 100
+    else:
+        is_short_sized = len(text) <= 280
     sents = split_sentences(text)
     lens = [sent_len(s) for s in sents]
     fails: list[str] = []
@@ -122,6 +170,14 @@ def probe_file(path: Path) -> dict:
         else:
             warns.append(f"短句占比 {share:.0%}（短句 {n_short}/{len(lens)}，超长句 {n_super} 句）"
                          f"（#19：短帖短句占比 ≥40%、超长句最多一句，见 §6.1）")
+    # 加权字符（#26）：短帖与 Thread 每则 ≤280，超即 FAIL；长文不执行此项，只报参考数
+    if is_short_sized:
+        if wlen > 280:
+            fails.append(f"加权字符 {wlen}，超 {wlen - 280}（§6.3／§13.3：短帖与 Thread 每则 ≤280 加权字符，X 无蓝 V 上限）")
+        else:
+            passes.append(f"加权字符 {wlen}≤280（X 无蓝 V 上限，#26）")
+    else:
+        warns.append(f"参考：加权字符 {wlen}（长文不执行加权门，见 §6.3／#26）")
     # 0 问号（#16）：任一“？”／“?”即 FAIL，H6 0 分
     q = text.count("？") + text.count("?")
     if q:
